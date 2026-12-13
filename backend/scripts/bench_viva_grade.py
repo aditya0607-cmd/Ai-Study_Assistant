@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.llm.client import LLMClient
 from app.llm.prompts import VIVA_GRADE_SYSTEM, untrusted_block
-from app.schemas.viva import VivaGrade
+from app.services.viva import VivaGrade
 
 MESSAGES = [
     {"role": "system", "content": VIVA_GRADE_SYSTEM},
@@ -31,11 +31,15 @@ MESSAGES = [
 
 async def main() -> None:
     client = LLMClient()
-    for model in ("fast", "fast", "fallback"):
+    for model in ("fast", "fallback", "fallback"):
         started = time.perf_counter()
-        result = await client.chat(
-            MESSAGES, model=model, temperature=0.1, max_tokens=700, kind="bench:grade"
-        )
+        try:
+            result = await client.chat(
+                MESSAGES, model=model, temperature=0.1, max_tokens=700, kind="bench:grade"
+            )
+        except Exception as exc:
+            print(model, "chat failed:", type(exc).__name__, str(exc)[:120])
+            continue
         elapsed = time.perf_counter() - started
         print(
             model,
