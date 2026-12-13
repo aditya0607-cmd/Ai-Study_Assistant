@@ -1,0 +1,25 @@
+# Secrets and local state
+backend/.env
+backend/data/
+backend/.venv/
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node / frontend
+node_modules/
+frontend/dist/
+frontend/coverage/
+*.local
+
+# Tooling / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
