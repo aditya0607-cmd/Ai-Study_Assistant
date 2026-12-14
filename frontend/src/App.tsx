@@ -1,11 +1,23 @@
+import { lazy } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
-import { DashboardPage } from './pages/DashboardPage'
-import { LibraryPage } from './pages/LibraryPage'
 import { NotFoundPage } from './pages/NotFoundPage'
-import { QuizPage } from './pages/QuizPage'
-import { StudyPage } from './pages/StudyPage'
-import { VivaPage } from './pages/VivaPage'
+
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((module) => ({ default: module.DashboardPage })),
+)
+const LibraryPage = lazy(() =>
+  import('./pages/LibraryPage').then((module) => ({ default: module.LibraryPage })),
+)
+const StudyPage = lazy(() =>
+  import('./pages/StudyPage').then((module) => ({ default: module.StudyPage })),
+)
+const QuizPage = lazy(() =>
+  import('./pages/QuizPage').then((module) => ({ default: module.QuizPage })),
+)
+const VivaPage = lazy(() =>
+  import('./pages/VivaPage').then((module) => ({ default: module.VivaPage })),
+)
 
 export default function App() {
   return (

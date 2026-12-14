@@ -287,7 +287,8 @@ function VivaWorkspace({
             <p className="viva-prompt">{current.question}</p>
             {current.hint_used ? (
               <p className="viva-hint">
-                <strong>Hint used:</strong> {hintText ?? 'Hint already revealed.'}
+                <strong>Hint used:</strong>{' '}
+                {hintText ?? current.hint ?? 'Hint already revealed.'}
               </p>
             ) : hintText ? (
               <p className="viva-hint">

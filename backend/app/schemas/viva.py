@@ -56,6 +56,7 @@ class VivaTurnOut(BaseModel):
     feedback: str | None = None
     gap: str | None = None
     hint_used: bool = False
+    hint: str | None = None
     source_locator: str | None = None
     answered_at: datetime | None = None
 

@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 
 import numpy as np
-from sqlalchemy import delete
+from sqlalchemy import delete, select, update
 
 from app.config import get_settings
 from app.db import SessionLocal
@@ -43,6 +43,38 @@ class IndexingWorker:
             return
         self._queue = asyncio.Queue()
         self._task = asyncio.create_task(self._run(), name="indexing-worker")
+        await self._requeue_interrupted()
+
+    async def _requeue_interrupted(self) -> None:
+        """Resume work left unfinished by a previous process.
+
+        Indexing happens in-process, so a restart can strand documents in
+        ``queued`` or ``processing`` forever. Put them back in the queue and
+        let the fresh worker take over.
+        """
+        async with self._session_factory() as session:
+            document_ids = list(
+                (
+                    await session.execute(
+                        select(Document.id).where(
+                            Document.status.in_(("queued", "processing"))
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if not document_ids:
+                return
+            await session.execute(
+                update(Document)
+                .where(Document.id.in_(document_ids))
+                .values(status="queued", error_message=None)
+            )
+            await session.commit()
+        logger.info("Re-queueing %s interrupted document(s)", len(document_ids))
+        for document_id in document_ids:
+            await self.enqueue(document_id)
 
     async def stop(self) -> None:
         if self._task:

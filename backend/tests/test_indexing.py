@@ -115,6 +115,48 @@ async def test_indexing_stores_float32_chunks(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_worker_requeues_interrupted_documents(tmp_path: Path) -> None:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async with session_factory() as session:
+        for name, status in (("one.txt", "queued"), ("two.txt", "processing")):
+            stored = tmp_path / name
+            stored.write_text("Photosynthesis basics. " * 40, encoding="utf-8")
+            session.add(
+                Document(
+                    original_name=name,
+                    stored_name=name,
+                    file_hash=name,
+                    file_type="txt",
+                    size_bytes=stored.stat().st_size,
+                    status=status,
+                )
+            )
+        await session.commit()
+
+    worker = IndexingWorker(
+        session_factory=session_factory,
+        client=FakeEmbedClient(),  # type: ignore[arg-type]
+        storage_dir=tmp_path,
+    )
+    await worker.start()
+    assert worker._queue is not None
+    await worker._queue.join()
+    await worker.stop()
+
+    async with session_factory() as session:
+        statuses = sorted(
+            row.status
+            for row in (await session.execute(Document.__table__.select())).all()
+        )
+    assert statuses == ["ready", "ready"]
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_indexing_reports_scanned_pdf_failure(tmp_path: Path) -> None:
     from pypdf import PdfWriter
 

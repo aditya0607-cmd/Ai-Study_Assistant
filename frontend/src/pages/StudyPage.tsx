@@ -79,11 +79,15 @@ export function StudyPage() {
       </div>
 
       {tab === 'summary' ? (
-        <SummaryTab documentId={documentId} />
+        <SummaryTab key={`summary-${documentId ?? 'none'}`} documentId={documentId} />
       ) : tab === 'explain' ? (
         <ExplainTab documentId={documentId} />
       ) : (
-        <ChatTab documentId={documentId} documents={documents.data?.documents ?? []} />
+        <ChatTab
+          key={`chat-${documentId ?? 'none'}`}
+          documentId={documentId}
+          documents={documents.data?.documents ?? []}
+        />
       )}
     </>
   )
@@ -100,18 +104,14 @@ function SummaryTab({ documentId }: { documentId: number | null }) {
     [documentId],
   )
   const cached = useQuery(summary)
+  const queryClient = useQueryClient()
   const [content, setContent] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
 
-  useEffect(() => {
-    setContent(null)
-    setError(null)
-    setStatus(null)
-    abortRef.current?.abort()
-  }, [documentId])
+  useEffect(() => () => abortRef.current?.abort(), [])
 
   const shown = content ?? cached.data?.content ?? null
 
@@ -136,6 +136,7 @@ function SummaryTab({ documentId }: { documentId: number | null }) {
             else if (event === 'summary') {
               setContent(String(payload.content ?? ''))
               setStatus(null)
+              void queryClient.invalidateQueries({ queryKey: ['summary', documentId] })
             } else if (event === 'error') {
               setError(String(payload.detail ?? 'Summary failed.'))
               setRunning(false)
@@ -343,14 +344,6 @@ function ChatTab({
   const scrollRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
-    setActiveId(null)
-    setLiveMessages(null)
-    setDraft('')
-    setError(null)
-    abortRef.current?.abort()
-  }, [documentId])
-
-  useEffect(() => {
     const node = scrollRef.current
     if (node) node.scrollTop = node.scrollHeight
   }, [liveMessages, pending])
@@ -504,7 +497,10 @@ function ChatTab({
                 onClick={() => {
                   if (window.confirm('Delete this chat?')) {
                     removeConversation.mutate(conversation.id)
-                    if (activeId === conversation.id) setActiveId(null)
+                    if (activeId === conversation.id) {
+                      setActiveId(null)
+                      setLiveMessages(null)
+                    }
                   }
                 }}
               >

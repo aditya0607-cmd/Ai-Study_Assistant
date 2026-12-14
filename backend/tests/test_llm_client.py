@@ -166,6 +166,25 @@ async def test_chat_does_not_retry_auth_errors() -> None:
     assert len(api.chat.completions.calls) == 1  # Fatal: no retry, no fallback
 
 
+@pytest.mark.asyncio
+async def test_empty_reply_falls_back_immediately() -> None:
+    def handler(kwargs: dict[str, Any]):
+        if kwargs["model"] == "fast-model":
+            return completion("")
+        return completion("From fallback")
+
+    api = FakeOpenAI(handler)
+    client = LLMClient(make_settings(), client=api, call_logger=None)
+    result = await client.chat([{"role": "user", "content": "hi"}], model="fast")
+
+    assert result.text == "From fallback"
+    assert result.used_fallback is True
+    assert [call["model"] for call in api.chat.completions.calls] == [
+        "fast-model",
+        "fallback-model",
+    ]
+
+
 class PointAnswer(client_module.BaseModel):
     answer: str
     score: int

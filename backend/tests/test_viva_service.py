@@ -169,3 +169,22 @@ async def test_failed_first_question_leaves_no_session(session_factory) -> None:
     async with session_factory() as session:
         rows = (await session.execute(VivaSession.__table__.select())).all()
         assert rows == []
+
+
+def test_turn_hint_is_hidden_until_revealed() -> None:
+    from app.routers.viva import _turn_out
+
+    turn = VivaTurn(
+        id=7,
+        session_id=1,
+        ordinal=1,
+        question="What did the treaty do?",
+        expected_answer="It ended the war.",
+        rubric="Mentions peace.",
+        topic="Versailles",
+        hint="Think about the peace treaty.",
+    )
+    assert _turn_out(turn).hint is None
+
+    turn.hint_used = True
+    assert _turn_out(turn).hint == "Think about the peace treaty."

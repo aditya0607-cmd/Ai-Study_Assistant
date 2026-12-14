@@ -35,6 +35,26 @@ from app.services.viva import (
 router = APIRouter(prefix="/viva", tags=["viva"])
 
 
+def _turn_out(turn: VivaTurn) -> VivaTurnOut:
+    return VivaTurnOut(
+        id=turn.id,
+        ordinal=turn.ordinal,
+        question=turn.question,
+        topic=turn.topic,
+        difficulty=turn.difficulty or "medium",
+        answer_text=turn.answer_text,
+        rating=turn.rating,
+        feedback=turn.feedback,
+        gap=turn.gap,
+        hint_used=bool(turn.hint_used),
+        # Only expose the hint once the student has revealed it, so the API
+        # cannot be used to peek before asking.
+        hint=turn.hint if turn.hint_used else None,
+        source_locator=turn.source_locator,
+        answered_at=turn.answered_at,
+    )
+
+
 def _question(turn: VivaTurn) -> VivaQuestionOut:
     return VivaQuestionOut(
         turn_id=turn.id,
@@ -116,23 +136,7 @@ async def get_session_detail(
     turns = await _turns(session, viva_id)
     return VivaSessionDetail(
         **VivaSessionSummary.model_validate(viva).model_dump(),
-        turns=[
-            VivaTurnOut(
-                id=turn.id,
-                ordinal=turn.ordinal,
-                question=turn.question,
-                topic=turn.topic,
-                difficulty=turn.difficulty,
-                answer_text=turn.answer_text,
-                rating=turn.rating,
-                feedback=turn.feedback,
-                gap=turn.gap,
-                hint_used=turn.hint_used,
-                source_locator=turn.source_locator,
-                answered_at=turn.answered_at,
-            )
-            for turn in turns
-        ],
+        turns=[_turn_out(turn) for turn in turns],
         report=viva.report,
     )
 

@@ -284,6 +284,7 @@ export interface VivaTurnOut {
   feedback: string | null
   gap: string | null
   hint_used: boolean
+  hint: string | null
   source_locator: string | null
   answered_at: string | null
 }

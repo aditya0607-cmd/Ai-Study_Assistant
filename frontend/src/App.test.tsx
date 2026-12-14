@@ -101,7 +101,7 @@ describe('app shell', () => {
     renderApp()
 
     expect(
-      screen.getByRole('heading', { name: 'Dashboard' }),
+      await screen.findByRole('heading', { name: 'Dashboard' }, { timeout: 5000 }),
     ).toBeInTheDocument()
     expect(await screen.findByText('AI setup needed')).toBeInTheDocument()
 

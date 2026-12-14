@@ -390,7 +390,7 @@ function QuizRunner({ quiz, onClose }: { quiz: QuizOut; onClose: () => void }) {
 
       <div className="form-footer">
         <button type="button" className="secondary-button" onClick={onClose}>
-          Save for later
+          Back to quizzes
         </button>
         <button
           type="button"
@@ -492,15 +492,19 @@ function QuizResults({
             <button type="button" className="secondary-button" onClick={onClose}>
               Back to quizzes
             </button>
-            <button
-              type="button"
-              className="primary-button"
-              onClick={onRetry}
-              disabled={retrying}
-            >
-              {retrying ? <Spinner /> : <Icon name="spark" className="h-4 w-4" />}
-              Retry missed questions
-            </button>
+            {result.correct_count < result.questions.length ? (
+              <button
+                type="button"
+                className="primary-button"
+                onClick={onRetry}
+                disabled={retrying}
+              >
+                {retrying ? <Spinner /> : <Icon name="spark" className="h-4 w-4" />}
+                Retry missed questions
+              </button>
+            ) : (
+              <span className="perfect-note">Perfect score — nothing to retry.</span>
+            )}
           </div>
         </div>
       </div>

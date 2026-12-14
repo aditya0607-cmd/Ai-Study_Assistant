@@ -45,6 +45,10 @@ class LLMJSONError(LLMResponseError):
     """Raised when JSON output is missing or fails validation twice."""
 
 
+class LLMEmptyReplyError(LLMResponseError):
+    """Raised when a model returns no visible content (for example, only reasoning)."""
+
+
 @dataclass
 class ChatResult:
     text: str
@@ -293,6 +297,13 @@ def _safe_message(exc: Exception) -> str:
     return (text or exc.__class__.__name__)[:400]
 
 
+def _visible_text(response: Any) -> str:
+    """Return the user-visible reply, excluding reasoning-only content."""
+    choice = response.choices[0] if response.choices else None
+    text = (choice.message.content if choice and choice.message else "") or ""
+    return strip_think_blocks(text)
+
+
 class LLMClient:
     def __init__(
         self,
@@ -447,20 +458,24 @@ class LLMClient:
         resolved = self.model_for(model)
 
         async def operation(model_id: str) -> Any:
-            return await self.client.chat.completions.create(
+            response = await self.client.chat.completions.create(
                 model=model_id,
                 messages=messages,  # type: ignore[arg-type]
                 temperature=temperature,
                 max_tokens=max_tokens,
                 extra_body=extra_body,
             )
+            if not _visible_text(response):
+                # A reasoning-only reply (all tokens spent thinking) is useless
+                # here. Skip retries and move straight to the fallback model.
+                raise LLMEmptyReplyError("The model returned an empty reply.")
+            return response
 
         response, used_model, used_fallback, latency = await self._call(
             operation, primary=resolved, kind=kind
         )
         choice = response.choices[0] if response.choices else None
-        text = (choice.message.content if choice and choice.message else "") or ""
-        text = strip_think_blocks(text)
+        text = _visible_text(response)
         if not text:
             raise LLMResponseError("The model returned an empty reply.")
         return ChatResult(

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useHealth } from '../hooks/useHealth'
 import { useTheme } from '../hooks/useTheme'
@@ -205,7 +205,9 @@ export function AppShell() {
 
         <main className="page-content">
           <div className="content-inner">
-            <Outlet />
+            <Suspense fallback={<p className="stream-status">Loading…</p>}>
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>

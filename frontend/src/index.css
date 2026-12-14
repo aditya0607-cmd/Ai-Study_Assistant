@@ -2379,6 +2379,14 @@ textarea.text-input {
   border-bottom: 1px solid var(--border);
 }
 
+.perfect-note {
+  display: inline-flex;
+  align-items: center;
+  color: var(--success);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
 .score-ring {
   display: inline-flex;
   width: 5.5rem;

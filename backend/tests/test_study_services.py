@@ -199,3 +199,35 @@ async def test_chat_saves_messages_with_citations(session_factory) -> None:
         messages = (await session.execute(Message.__table__.select())).all()
         assert [row.role for row in messages] == ["user", "assistant"]
         assert messages[1].citations[0]["document_name"] == "cells.pdf"
+
+
+@pytest.mark.asyncio
+async def test_message_out_serializes_saved_messages(session_factory) -> None:
+    from app.schemas.study import MessageOut
+
+    async with session_factory() as session:
+        conversation = Conversation(title="Saved chat")
+        session.add(conversation)
+        await session.flush()
+        message = Message(
+            conversation_id=conversation.id,
+            role="assistant",
+            content="Cells have membranes.",
+            citations=[
+                {
+                    "document_id": 1,
+                    "document_name": "cells.pdf",
+                    "locator": "p. 1",
+                    "page": 1,
+                    "snippet": "The cell membrane",
+                    "score": 0.9,
+                }
+            ],
+        )
+        session.add(message)
+        await session.commit()
+        await session.refresh(message)
+
+    out = MessageOut.model_validate(message)
+    assert out.role == "assistant"
+    assert out.citations[0].locator == "p. 1"
