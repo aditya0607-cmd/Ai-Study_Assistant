@@ -177,12 +177,29 @@ async def explain(
 
     async def events() -> AsyncIterator[str]:
         yield sse_event({"citations": citations}, event="sources")
+        produced = False
         try:
             async for delta in client.stream(
-                messages, model="main", temperature=0.35, kind="explain"
+                messages,
+                model="fast",
+                temperature=0.35,
+                max_tokens=settings.explain_max_tokens,
+                kind="explain",
             ):
+                produced = True
                 yield sse_event({"text": delta}, event="delta")
-            yield sse_event({}, event="done")
+            if produced:
+                yield sse_event({}, event="done")
+            else:
+                yield sse_event(
+                    {
+                        "detail": (
+                            "The model produced no visible explanation. "
+                            "Try again with a more specific topic."
+                        )
+                    },
+                    event="error",
+                )
         except Exception as exc:  # noqa: BLE001
             yield sse_event({"detail": str(exc) or "Explanation failed."}, event="error")
 

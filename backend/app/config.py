@@ -51,11 +51,15 @@ class Settings(BaseSettings):
     llm_retry_base_seconds: float = 1.0
     llm_request_timeout_seconds: float = 120.0
     llm_connect_timeout_seconds: float = 10.0
+    # Reasoning models can stream hidden reasoning for minutes before any
+    # visible text. If that happens, give up and use the fallback model.
+    llm_stream_first_token_timeout_seconds: float = 60.0
 
     chunk_target_tokens: int = 800
     chunk_overlap_tokens: int = 100
     retrieval_top_k: int = 8
     retrieval_min_score: float = 0.2
+    explain_max_tokens: int = 6000
     summary_map_threshold_tokens: int = 12000
     summary_map_batch_tokens: int = 8000
     summary_prompt_version: str = "v1"

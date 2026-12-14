@@ -281,6 +281,92 @@ async def test_stream_ignores_reasoning_content() -> None:
     assert "secret" not in "".join(chunks)
 
 
+def delta_event(*, content: str | None = None, reasoning: str | None = None):
+    return SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                delta=SimpleNamespace(
+                    content=content, reasoning_content=reasoning
+                )
+            )
+        ]
+    )
+
+
+class FakeAsyncStream:
+    def __init__(self, events: list[Any]) -> None:
+        self._events = list(events)
+        self.closed = False
+
+    def __aiter__(self):
+        return self._iterate()
+
+    async def _iterate(self):
+        for event in self._events:
+            yield event
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+class HangingStream:
+    def __init__(self) -> None:
+        self.closed = False
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        await asyncio.sleep(10)
+        raise StopAsyncIteration
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.asyncio
+async def test_stream_falls_back_when_primary_only_reasons() -> None:
+    def handler(kwargs: dict[str, Any]):
+        if kwargs["model"] == "main-model":
+            return FakeAsyncStream([delta_event(reasoning="thinking hard")])
+        return FakeAsyncStream([delta_event(content="From fallback")])
+
+    api = FakeOpenAI(handler)
+    client = LLMClient(make_settings(), client=api, call_logger=None)
+    chunks = [
+        chunk async for chunk in client.stream([{"role": "user", "content": "hi"}])
+    ]
+
+    assert "".join(chunks) == "From fallback"
+    assert [call["model"] for call in api.chat.completions.calls] == [
+        "main-model",
+        "fallback-model",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_stream_falls_back_when_first_token_times_out() -> None:
+    primary = HangingStream()
+
+    def handler(kwargs: dict[str, Any]):
+        if kwargs["model"] == "main-model":
+            return primary
+        return FakeAsyncStream([delta_event(content="Fallback after timeout")])
+
+    api = FakeOpenAI(handler)
+    client = LLMClient(
+        make_settings(llm_stream_first_token_timeout_seconds=0.05),
+        client=api,
+        call_logger=None,
+    )
+    chunks = [
+        chunk async for chunk in client.stream([{"role": "user", "content": "hi"}])
+    ]
+
+    assert "".join(chunks) == "Fallback after timeout"
+    assert primary.closed is True
+
+
 def test_chat_result_defaults_are_safe() -> None:
     result = ChatResult(text="x", model="m", latency_ms=1)
     assert result.used_fallback is False

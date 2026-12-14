@@ -304,6 +304,17 @@ def _visible_text(response: Any) -> str:
     return strip_think_blocks(text)
 
 
+async def _close_stream(stream_obj: Any) -> None:
+    """Best-effort close for an abandoned streaming response."""
+    close = getattr(stream_obj, "close", None)
+    if close is None:
+        return
+    try:
+        await close()
+    except Exception:  # noqa: BLE001 - cleanup must not mask the real error
+        logger.debug("Could not close the LLM stream", exc_info=True)
+
+
 class LLMClient:
     def __init__(
         self,
@@ -500,11 +511,10 @@ class LLMClient:
     ) -> AsyncIterator[str]:
         """Yield cleaned text deltas. reasoning_content is never exposed."""
         resolved = self.model_for(model)
-        filter_ = ThinkTagFilter()
         started = time.perf_counter()
-        prompt_tokens = completion_tokens = None
+        usage: dict[str, int | None] = {"prompt": None, "completion": None}
 
-        async def operation(model_id: str) -> AsyncIterator[Any]:
+        async def operation(model_id: str) -> Any:
             return await self.client.chat.completions.create(
                 model=model_id,
                 messages=messages,  # type: ignore[arg-type]
@@ -513,14 +523,29 @@ class LLMClient:
                 stream=True,
             )
 
-        stream_obj, used_model, used_fallback, _ = await self._call(
-            operation, primary=resolved, kind=kind, log_success=False
-        )
-        try:
-            async for event in stream_obj:
-                if getattr(event, "usage", None):
-                    prompt_tokens = getattr(event.usage, "prompt_tokens", None)
-                    completion_tokens = getattr(event.usage, "completion_tokens", None)
+        async def consume(stream_obj: Any, deadline: float | None) -> AsyncIterator[str]:
+            """Yield visible text; ``deadline`` limits the wait for the first."""
+            filter_ = ThinkTagFilter()
+            iterator = stream_obj.__aiter__()
+            while True:
+                try:
+                    if deadline is None:
+                        event = await iterator.__anext__()
+                    else:
+                        remaining = deadline - time.perf_counter()
+                        if remaining <= 0:
+                            raise asyncio.TimeoutError
+                        event = await asyncio.wait_for(
+                            iterator.__anext__(), timeout=remaining
+                        )
+                except StopAsyncIteration:
+                    break
+                event_usage = getattr(event, "usage", None)
+                if event_usage:
+                    usage["prompt"] = getattr(event_usage, "prompt_tokens", None)
+                    usage["completion"] = getattr(
+                        event_usage, "completion_tokens", None
+                    )
                 choices = getattr(event, "choices", None) or []
                 if not choices:
                     continue
@@ -530,22 +555,90 @@ class LLMClient:
                     continue
                 cleaned = filter_.feed(piece)
                 if cleaned:
+                    deadline = None
                     yield cleaned
             tail = filter_.flush()
             if tail:
                 yield tail
-        finally:
+
+        async def log(
+            status: str,
+            used_model: str,
+            used_fallback: bool,
+            error_message: str | None = None,
+        ) -> None:
             await self._logger(
                 CallRecord(
                     model=used_model,
                     kind=kind,
-                    status="success",
+                    status=status,
                     latency_ms=int((time.perf_counter() - started) * 1000),
-                    prompt_tokens=prompt_tokens,
-                    completion_tokens=completion_tokens,
+                    prompt_tokens=usage["prompt"],
+                    completion_tokens=usage["completion"],
+                    error_message=error_message,
                     used_fallback=used_fallback,
                 )
             )
+
+        fallback = self.settings.llm_model_fallback
+        candidates = [resolved] if resolved == fallback else [resolved, fallback]
+        last_error: Exception | None = None
+
+        for index, candidate in enumerate(candidates):
+            used_fallback = index > 0
+            attempt_started = time.perf_counter()
+            usage["prompt"] = usage["completion"] = None
+            stream_obj, used_model, opened_with_fallback, _ = await self._call(
+                operation, primary=candidate, kind=kind, log_success=False
+            )
+            used_fallback = used_fallback or opened_with_fallback
+            produced = False
+            deadline = (
+                attempt_started
+                + self.settings.llm_stream_first_token_timeout_seconds
+            )
+            try:
+                async for delta in consume(stream_obj, deadline):
+                    produced = True
+                    yield delta
+            except asyncio.TimeoutError:
+                if produced:
+                    await log(
+                        "error", used_model, used_fallback, "The stream timed out."
+                    )
+                    raise
+                last_error = LLMError(
+                    "The model did not start replying in time."
+                )
+            except Exception as exc:  # noqa: BLE001 - logged then re-raised
+                await log(
+                    "error", used_model, used_fallback, _safe_message(exc)
+                )
+                raise
+            finally:
+                if not produced:
+                    await _close_stream(stream_obj)
+
+            if produced:
+                await log("success", used_model, used_fallback)
+                return
+
+            if last_error is None:
+                last_error = LLMResponseError("The model returned an empty reply.")
+            await log(
+                "error", used_model, used_fallback, _safe_message(last_error)
+            )
+            if index + 1 < len(candidates):
+                logger.warning(
+                    "LLM %s stream on %s produced no visible text after %.1fs; "
+                    "trying %s.",
+                    kind,
+                    used_model,
+                    time.perf_counter() - attempt_started,
+                    candidates[index + 1],
+                )
+
+        raise last_error or LLMError("The model call failed.")
 
     async def json(
         self,
